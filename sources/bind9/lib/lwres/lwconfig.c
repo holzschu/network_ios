@@ -631,11 +631,20 @@ lwres_conf_parse(lwres_context_t *ctx, const char *filename) {
         if (strcmp(filename, LWRES_RESOLV_CONF) != 0) return (LWRES_R_NOTFOUND);
         // iOS: no resolv.conf, we need to get the DNS servers using resolv.h:
         // See: http://www.galloway.me.uk/2009/11/iphone-dns-servers/
-        if ((_res.options & RES_INIT) == 0) res_init();
+        // Use a private resolver state, not the global _res: when the app or
+        // extension targets iOS 18.4 or later, res_init() on a secondary thread
+        // fills a per-thread state, the global stays empty and no server is found.
+        struct __res_state state;
+        memset(&state, 0, sizeof(state));
+        if (res_ninit(&state) != 0) {
+            res_ndestroy(&state);
+            return (LWRES_R_SUCCESS);
+        }
         // Get all servers, including IPV6:
         // https://stackoverflow.com/questions/31256024/get-dns-server-ip-from-iphone-settings/41303040#41303040
         union res_sockaddr_union servers[NI_MAXSERV];
-        int serversFound = res_getservers(&_res, servers, NI_MAXSERV);
+        int serversFound = res_getservers(&state, servers, NI_MAXSERV);
+        res_ndestroy(&state);
         for (int k = 0; k < serversFound; k++ ) {
             union res_sockaddr_union s = servers[k];
             if (s.sin.sin_len > 0) {
